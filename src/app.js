@@ -1,9 +1,21 @@
 "use strict";
 const express = require("express");
+const { createUserRepository } = require("./repositories/user-repository");
+const { AppError } = require("./errors");
+const { createItemRepository } = require("./repositories/item-repository");
+const { createLoanRepository } = require("./repositories/loan-repository");
+const { createLendingService } = require("./services/lending-service");
+const { createRoutes } = require("./http/routes");
 
-function createApp({ pg, mongo }) {             // nhận DB từ BÊN NGOÀI truyền vào (dependency injection)
+function createApp({ pg, mongo }) {
+  // "Lắp ráp" các tầng: DB → repository → service → routes
+  const itemRepo = createItemRepository(pg);
+  const userRepo = createUserRepository(pg);
+  const loanRepo = createLoanRepository(mongo);
+  const lendingService = createLendingService({ itemRepo, loanRepo, userRepo });
+
   const app = express();
-  app.use(express.json());                      // parse body JSON → req.body
+  app.use(express.json());
 
   app.get("/health", async (req, res) => {
     try {
@@ -11,13 +23,28 @@ function createApp({ pg, mongo }) {             // nhận DB từ BÊN NGOÀI tr
       await mongo.command({ ping: 1 });
       res.json({ status: "ok", postgres: "up", mongodb: "up" });
     } catch (err) {
-      res.status(503).json({ status: "error", message: "Database unavailable" }); // 503 = service unavailable
+      res.status(503).json({ status: "error", message: "Database unavailable" });
     }
   });
 
-  app.use((req, res) => {                       // không route nào khớp → 404 dạng JSON
+  app.use(createRoutes({ lendingService }));       // gắn các route nghiệp vụ
+
+  app.use((req, res) => {                          // 404: phải đặt SAU mọi route
     res.status(404).json({ error: { code: "notFound", message: "Route not found" } });
   });
+
+  app.use((err, req, res, next) => {
+  if (err instanceof AppError) {                       // lỗi "biết trước" → dùng status của nó
+    return res.status(err.status).json({
+      error: { code: err.code, message: err.message, details: err.details },
+    });
+  }
+  if (err.type === "entity.parse.failed") {           // express.json() không đọc được body
+    return res.status(400).json({ error: { code: "invalidJson", message: "Request body is not valid JSON" } });
+  }
+  console.error(err);                                  // lỗi KHÔNG biết trước = bug → log + 500
+  res.status(500).json({ error: { code: "internalError", message: "Unexpected server error" } });
+});
 
   return app;
 }

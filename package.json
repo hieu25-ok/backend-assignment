@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
   "start": "node --env-file=.env src/server.js",
+  "setup-db": "node --env-file=.env scripts/setup-db.js",
   "test": "jest"
 },
   "keywords": [],
