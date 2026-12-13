@@ -1,5 +1,5 @@
 "use strict";
-const { NotFoundError, ConflictError } = require("../errors"); 
+const { NotFoundError, ConflictError } = require("../errors");
 
 function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận repository từ ngoài vào
   return {
@@ -12,6 +12,12 @@ function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận re
         total: item.total,
         available: item.total - (loanCounts.get(item.id) ?? 0),  // item chưa có loan → 0
       }));
+    },
+
+    async listUserLoans(userId) {
+      const user = await userRepo.findById(userId);          // user không tồn tại → 404
+      if (!user) throw new NotFoundError("user", userId);    // (user tồn tại nhưng chưa mượn gì → [] với 200)
+      return loanRepo.listByUser(userId);
     },
 
     async createLoan({ userId, itemId }) {

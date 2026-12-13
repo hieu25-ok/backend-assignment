@@ -8,4 +8,10 @@ const createLoanSchema = z
   })
   .strict();                               // có trường lạ (vd createdAt, id) → lỗi
 
-module.exports = { createLoanSchema };
+  const userIdParamsSchema = z
+  .object({
+    userId: z.coerce.number().int().positive(),   // coerce: "1" (chuỗi) → 1 (số) RỒI mới kiểm tra
+  })
+  .strict();
+
+module.exports = { createLoanSchema, userIdParamsSchema };

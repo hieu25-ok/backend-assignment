@@ -20,8 +20,13 @@ function createLoanRepository(mongo) {
       return new Map(result.map((r) => [r._id, r.count]));               // → Map { 2 => 1 }
     },
 
-      async countForItem(itemId) {
+    async countForItem(itemId) {
       return loans.countDocuments({ itemId });          // số loan của 1 item
+    },
+
+    async listByUser(userId) {
+      const docs = await loans.find({ userId }).sort({ createdAt: -1 }).toArray();  // mới nhất trước
+      return docs.map(toLoan);
     },
 
     async create({ userId, itemId }) {

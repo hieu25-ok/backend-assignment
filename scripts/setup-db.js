@@ -33,8 +33,12 @@ async function setupPostgres(pg) {
 }
 
 async function setupMongo(mongo) {
-  await mongo.collection("trial_loans").deleteMany({});   // xóa mọi loan cũ
-  // không cần tạo collection trước: MongoDB tự tạo khi ghi lần đầu
+  const loans = mongo.collection("trial_loans");
+  await loans.deleteMany({});
+  await loans.createIndex(                          // tạo nếu chưa có; đã có thì bỏ qua → vẫn repeatable
+    { userId: 1, createdAt: -1 },
+    { name: "trial_loans_user_idx" }
+  );
 }
 
 async function main() {

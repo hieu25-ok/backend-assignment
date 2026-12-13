@@ -1,6 +1,6 @@
 "use strict";
 const express = require("express");
-const { createLoanSchema } = require("./schemas");
+const { createLoanSchema, userIdParamsSchema } = require("./schemas");
 const { ValidationError } = require("../errors");
 
 function validate(schema, data) {                 // dùng lại cho mọi route sau này
@@ -27,6 +27,12 @@ function createRoutes({ lendingService }) {
     const input = validate(createLoanSchema, req.body);   // 1. validate
     const loan = await lendingService.createLoan(input);  // 2. luật nghiệp vụ
     res.status(201).json(loan);                           // 3. 201 Created
+  });
+
+  router.get("/users/:userId/loans", async (req, res) => {    // :userId = phần biến trong URL
+    const { userId } = validate(userIdParamsSchema, req.params);
+    const loans = await lendingService.listUserLoans(userId);
+    res.json({ loans });
   });
 
   return router;
