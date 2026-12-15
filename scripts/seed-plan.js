@@ -1,6 +1,7 @@
 "use strict";
 const { connectDatabases } = require("../src/db");
 
+const bcrypt = require("bcryptjs");
 const USERS = 1000;
 const LOANS = 10000;
 const INDEX_NAME = "trial_loans_user_idx";
@@ -9,9 +10,11 @@ async function main() {
   const db = await connectDatabases();
   try {
     // PostgreSQL: thêm user 3..1000 (Alice=1, Bob=2 đã có từ setup-db)
+       const hash = await bcrypt.hash("demo-pass", 10);
     await db.pg.query(
-      "INSERT INTO trial_users (display_name) SELECT $2 || n FROM generate_series(3, $1::int) AS n",
-      [USERS, "User "]
+      `INSERT INTO trial_users (username, display_name, password_hash, role)
+       SELECT 'user' || n, 'User ' || n, $2, 'viewer' FROM generate_series(5, $1::int) AS n`,
+      [USERS, hash]            // user 5..1000 (1–4 đã có từ setup-db)
     );
     // 1 item số lượng lớn để 10 000 loan vẫn hợp lệ (không vượt total)
     const { rows } = await db.pg.query(

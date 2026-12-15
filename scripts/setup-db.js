@@ -1,14 +1,18 @@
 "use strict";
 const { connectDatabases } = require("../src/db");   // dùng lại module kết nối của app
+const bcrypt = require("bcryptjs");
+
 
 async function setupPostgres(pg) {
+  await pg.query("DROP TABLE IF EXISTS trial_users");   // cấu trúc bảng đổi → xóa rồi tạo lại
   await pg.query(`
-    CREATE TABLE IF NOT EXISTS trial_users (
-      id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 120)
+    CREATE TABLE trial_users (
+      id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      username      text NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{3,30}$'),
+      display_name  text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 120),
+      password_hash text NOT NULL,                       -- chỉ lưu HASH, không lưu mật khẩu
+      role          text NOT NULL CHECK (role IN ('admin', 'editor', 'viewer'))
     )`);
-  // IF NOT EXISTS: chạy lần 2 không lỗi vì bảng đã có
-  // GENERATED ALWAYS AS IDENTITY: DB tự sinh id 1, 2, 3… (bản chuẩn SQL của serial)
 
   await pg.query(`
     CREATE TABLE IF NOT EXISTS trial_items (
@@ -16,19 +20,24 @@ async function setupPostgres(pg) {
       name  text    NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120 AND name ~ '\\S'),
       total integer NOT NULL CHECK (total > 0)
     )`);
-  // name ~ '\S': regex "chứa ít nhất 1 ký tự KHÔNG phải khoảng trắng" → chặn "   " và tab
-  // trong chuỗi JS phải viết '\\S' để SQL nhận được '\S'
+  await pg.query("TRUNCATE trial_items RESTART IDENTITY");
 
-  await pg.query("TRUNCATE trial_users, trial_items RESTART IDENTITY");
-  // xóa sạch dữ liệu cũ + đặt lại bộ đếm id về 1 → mỗi lần chạy cho RA CÙNG một kết quả
-
-  await pg.query(
-    "INSERT INTO trial_users (display_name) VALUES ($1), ($2)",
-    ["Alice", "Bob"]                          // $1, $2 = parameterized query, không ghép chuỗi
-  );
+  const users = [
+    ["alice", "Alice", "editor"],
+    ["bob", "Bob", "editor"],
+    ["viewer", "Viewer", "viewer"],
+    ["admin", "Admin", "admin"],
+  ];
+  for (const [username, displayName, role] of users) {
+    const hash = await bcrypt.hash("demo-pass", 10);
+    await pg.query(
+      "INSERT INTO trial_users (username, display_name, password_hash, role) VALUES ($1, $2, $3, $4)",
+      [username, displayName, hash, role]
+    );
+  }
   await pg.query(
     "INSERT INTO trial_items (name, total) VALUES ($1, $2), ($3, $4), ($5, $6)",
-    ["Projector", 1, "Laptop", 3, "Camera", 2]   // Projector chỉ có 1 cái (đề yêu cầu)
+    ["Projector", 1, "Laptop", 3, "Camera", 2]
   );
 }
 
@@ -46,7 +55,7 @@ async function main() {
   try {
     await setupPostgres(db.pg);
     await setupMongo(db.mongo);
-    console.log("Setup done: users Alice(1), Bob(2); items Projector(1 unit), Laptop(3), Camera(2); 0 loans");
+    console.log("Setup done: users alice(1), bob(2) editor, viewer(3), admin(4) / password demo-pass; items Projector(1), Laptop(3), Camera(2); 0 loans");
   } finally {
     await db.close();                          // finally: đóng kết nối kể cả khi bị lỗi
   }

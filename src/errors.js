@@ -27,4 +27,16 @@ class ConflictError extends AppError {
   }
 }
 
-module.exports = { AppError, ValidationError, NotFoundError, ConflictError };
+class UnauthorizedError extends AppError {        // 401: chưa xác thực / xác thực sai
+  constructor(code = "unauthenticated", message = "Authentication is required") {
+    super(401, code, message);
+  }
+}
+
+class ForbiddenError extends AppError {           // 403: đã xác thực nhưng không đủ quyền (dùng ở A3)
+  constructor(message = "You do not have permission for this operation") {
+    super(403, "forbidden", message);
+  }
+}
+
+module.exports = { AppError, ValidationError, NotFoundError, ConflictError, UnauthorizedError, ForbiddenError };

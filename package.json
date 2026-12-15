@@ -4,17 +4,19 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-  "start": "node --env-file=.env src/server.js",
-  "setup-db": "node --env-file=.env scripts/setup-db.js",
-  "test": "jest",
-  "seed-plan": "node --env-file=.env scripts/seed-plan.js"
-},
+    "start": "node --env-file=.env src/server.js",
+    "setup-db": "node --env-file=.env scripts/setup-db.js",
+    "test": "jest",
+    "seed-plan": "node --env-file=.env scripts/seed-plan.js"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.9.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"

@@ -5,7 +5,7 @@ const { createApp } = require("./app");
 
 async function main() {
   const db = await connectDatabases();
-  const app = createApp(db);
+  const app = createApp({ ...db, jwtSecret: config.jwtSecret });  // ...db = pg, mongo, close
   const server = app.listen(config.port, () => {
     console.log(`Listening on http://localhost:${config.port}`);
   });

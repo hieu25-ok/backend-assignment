@@ -14,4 +14,12 @@ const createLoanSchema = z
   })
   .strict();
 
-module.exports = { createLoanSchema, userIdParamsSchema };
+  const loginSchema = z
+  .object({
+    username: z.string().trim().min(1).max(30),   // trim: bỏ khoảng trắng thừa 2 đầu
+    password: z.string().min(1).max(200),         // giới hạn độ dài → chống gửi chuỗi khổng lồ
+  })
+  .strict();
+
+module.exports = { createLoanSchema, userIdParamsSchema, loginSchema }; 
+
