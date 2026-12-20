@@ -7,6 +7,7 @@ const { createLoanRepository } = require("./repositories/loan-repository");
 const { createLendingService } = require("./services/lending-service");
 const { createRoutes } = require("./http/routes");
 const { createAuthService } = require("./services/auth-service");
+const { createAuthenticate } = require("./http/auth-middleware");
 
 function createApp({ pg, mongo, jwtSecret }) {
   // "Lắp ráp" các tầng: DB → repository → service → routes
@@ -15,6 +16,7 @@ function createApp({ pg, mongo, jwtSecret }) {
   const loanRepo = createLoanRepository(mongo);
   const lendingService = createLendingService({ itemRepo, loanRepo, userRepo });
   const authService = createAuthService({ userRepo, jwtSecret });
+  const authenticate = createAuthenticate({ jwtSecret });  
 
   const app = express();
   app.use(express.json());
@@ -29,7 +31,7 @@ function createApp({ pg, mongo, jwtSecret }) {
     }
   });
 
-  app.use(createRoutes({ lendingService, authService }));       // gắn các route nghiệp vụ
+  app.use(createRoutes({ lendingService, authService, authenticate, userRepo }));       // gắn các route nghiệp vụ
 
   app.use((req, res) => {                          // 404: phải đặt SAU mọi route
     res.status(404).json({ error: { code: "notFound", message: "Route not found" } });
