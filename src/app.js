@@ -13,7 +13,7 @@ function createApp({ pg, mongo, jwtSecret }) {
   // "Lắp ráp" các tầng: DB → repository → service → routes
   const itemRepo = createItemRepository(pg);
   const userRepo = createUserRepository(pg);
-  const loanRepo = createLoanRepository(mongo);
+  const loanRepo = createLoanRepository(pg);
   const lendingService = createLendingService({ itemRepo, loanRepo, userRepo });
   const authService = createAuthService({ userRepo, jwtSecret });
   const authenticate = createAuthenticate({ jwtSecret });  

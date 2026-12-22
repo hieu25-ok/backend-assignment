@@ -4,7 +4,7 @@ const bcrypt = require("bcryptjs");
 
 
 async function setupPostgres(pg) {
-  await pg.query("DROP TABLE IF EXISTS trial_users");   // cấu trúc bảng đổi → xóa rồi tạo lại
+  await pg.query("DROP TABLE IF EXISTS trial_loans, trial_items, trial_users");   // cấu trúc bảng đổi → xóa rồi tạo lại
   await pg.query(`
     CREATE TABLE trial_users (
       id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -15,12 +15,22 @@ async function setupPostgres(pg) {
     )`);
 
   await pg.query(`
-    CREATE TABLE IF NOT EXISTS trial_items (
-      id    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      name  text    NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120 AND name ~ '\\S'),
-      total integer NOT NULL CHECK (total > 0)
+    CREATE TABLE trial_items (
+      id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      name         text    NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120 AND name ~ '\\S'),
+      total        integer NOT NULL CHECK (total > 0),
+      active_loans integer NOT NULL DEFAULT 0,
+      CHECK (active_loans BETWEEN 0 AND total)         -- lưới an toàn cuối cùng
     )`);
-  await pg.query("TRUNCATE trial_items RESTART IDENTITY");
+  await pg.query(`
+    CREATE TABLE trial_loans (
+      id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),     -- DB tự sinh id khó đoán
+      item_id    integer NOT NULL REFERENCES trial_items(id),    -- giờ đã có FK thật
+      owner_id   integer NOT NULL REFERENCES trial_users(id),
+      status     text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'returned')),
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+  await pg.query("CREATE INDEX trial_loans_owner_idx ON trial_loans (owner_id, created_at DESC)");
 
   const users = [
     ["alice", "Alice", "editor"],
@@ -42,12 +52,7 @@ async function setupPostgres(pg) {
 }
 
 async function setupMongo(mongo) {
-  const loans = mongo.collection("trial_loans");
-  await loans.deleteMany({});
-  await loans.createIndex(                          // tạo nếu chưa có; đã có thì bỏ qua → vẫn repeatable
-    { userId: 1, createdAt: -1 },
-    { name: "trial_loans_user_idx" }
-  );
+  await mongo.collection("trial_loans").drop();   // loans không còn nằm ở MongoDB
 }
 
 async function main() {

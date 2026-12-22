@@ -9,7 +9,7 @@ const createLoanSchema = z
 
 const loanIdParamsSchema = z
   .object({
-    loanId: z.string().regex(/^[a-f0-9]{24}$/i, "Must be a 24-character hex id"),  // định dạng ObjectId
+    loanId: z.uuid(),
   })
   .strict();
 

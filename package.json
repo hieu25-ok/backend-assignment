@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "race-demo": "node scripts/race-demo.js",
     "start": "node --env-file=.env src/server.js",
     "setup-db": "node --env-file=.env scripts/setup-db.js",
     "test": "jest",

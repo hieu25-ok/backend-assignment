@@ -2,56 +2,51 @@
 const { createLendingService } = require("../src/services/lending-service");
 const { NotFoundError } = require("../src/errors");
 
+const newLoan = { id: "loan-1", userId: 1, itemId: 1, status: "active", createdAt: new Date() };
+
 // Tạo bộ repository GIẢ. Mặc định: Alice tồn tại, Projector có 1 cái, chưa ai mượn.
 function createFakeRepos({
   user = { id: 1, display_name: "Alice" },
-  item = { id: 1, name: "Projector", total: 1 },
-  activeLoans = 0,
+  item = { id: 1, name: "Projector", total: 1, active_loans: 0 },
+  loan = newLoan,
 } = {}) {
   return {
     userRepo: { findById: jest.fn().mockResolvedValue(user) },   // jest.fn() = hàm giả, GHI LẠI mọi lần bị gọi
     itemRepo: { findById: jest.fn().mockResolvedValue(item) },   // mockResolvedValue = trả về Promise chứa giá trị này
-    loanRepo: {
-      countForItem: jest.fn().mockResolvedValue(activeLoans),
-      create: jest.fn().mockResolvedValue({
-        id: "loan-1", userId: 1, itemId: 1, createdAt: new Date("2026-01-01T00:00:00Z"),
-      }),
-    },
+    loanRepo: { createIfAvailable: jest.fn().mockResolvedValue(loan) },
   };
 }
 
 describe("lendingService.createLoan", () => {
-  test("does not create a loan when availability is zero", async () => {
-    // Arrange: total = 1, đã có 1 loan → hết hàng
-    const repos = createFakeRepos({ activeLoans: 1 });
-    const service = createLendingService(repos);
-
-    // Act + Assert: phải bị từ chối với 409...
+  test("rejects with 409 when no unit could be reserved", async () => {
+    const service = createLendingService(createFakeRepos({ loan: null }));
     await expect(service.createLoan({ userId: 1, itemId: 1 }))
       .rejects.toMatchObject({ status: 409, code: "itemUnavailable" });
-    // ...và QUAN TRỌNG NHẤT: không được ghi loan nào
-    expect(repos.loanRepo.create).not.toHaveBeenCalled();
   });
 
-  test("creates a loan when a unit is available", async () => {
-    const repos = createFakeRepos({ activeLoans: 0 });
+  test("returns the loan when a unit was reserved", async () => {
+    const repos = createFakeRepos();
     const service = createLendingService(repos);
-
-    const loan = await service.createLoan({ userId: 1, itemId: 1 });
-
-    expect(loan.id).toBe("loan-1");
-    expect(repos.loanRepo.create).toHaveBeenCalledWith({ userId: 1, itemId: 1 });
+    await expect(service.createLoan({ userId: 1, itemId: 1 })).resolves.toEqual(newLoan);
+    expect(repos.loanRepo.createIfAvailable).toHaveBeenCalledWith({ userId: 1, itemId: 1 });
   });
 
-  test("rejects an unknown user and creates nothing", async () => {
-    const repos = createFakeRepos({ user: null });     // findById trả null = user không tồn tại
+  test("rejects an unknown user and reserves nothing", async () => {
+    const repos = createFakeRepos({ user: null });
     const service = createLendingService(repos);
+    await expect(service.createLoan({ userId: 99, itemId: 1 })).rejects.toBeInstanceOf(NotFoundError);
+    expect(repos.loanRepo.createIfAvailable).not.toHaveBeenCalled();
+  });
 
-    await expect(service.createLoan({ userId: 99, itemId: 1 }))
-      .rejects.toBeInstanceOf(NotFoundError);
-    expect(repos.loanRepo.create).not.toHaveBeenCalled();
+  test("rejects an unknown item and reserves nothing", async () => {
+    const repos = createFakeRepos({ item: null });
+    const service = createLendingService(repos);
+    await expect(service.createLoan({ userId: 1, itemId: 99 }))
+      .rejects.toMatchObject({ status: 404, code: "itemNotFound" });
+    expect(repos.loanRepo.createIfAvailable).not.toHaveBeenCalled();
   });
 });
+
 describe("lendingService.getLoanForUser", () => {
   const alicesLoan = { id: "a".repeat(24), userId: 1, itemId: 2, createdAt: new Date() };
 
@@ -69,5 +64,17 @@ describe("lendingService.getLoanForUser", () => {
     expect(foreignErr).toMatchObject({ status: 404, code: "loanNotFound" });
     expect(foreignErr.code).toBe(missingErr.code);         // KHÔNG phân biệt được
     expect(foreignErr.message).toBe(missingErr.message);
+  });
+});
+
+describe("lendingService.listItemsWithAvailability", () => {
+  test("calculates available units from total and active loans", async () => {
+    const itemRepo = {
+      listAll: jest.fn().mockResolvedValue([{ id: 2, name: "Laptop", total: 3, active_loans: 1 }]),
+    };
+    const service = createLendingService({ itemRepo, loanRepo: {} });   // loanRepo rỗng: hàm này không được cần tới nó
+
+    await expect(service.listItemsWithAvailability())
+      .resolves.toEqual([{ id: 2, name: "Laptop", total: 3, available: 2 }]);
   });
 });
