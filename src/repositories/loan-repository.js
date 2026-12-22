@@ -1,4 +1,5 @@
 "use strict";
+const { ObjectId } = require("mongodb");
 
 function toLoan(doc) {                   // đổi document MongoDB → object trả cho API
   return {
@@ -22,6 +23,11 @@ function createLoanRepository(mongo) {
 
     async countForItem(itemId) {
       return loans.countDocuments({ itemId });          // số loan của 1 item
+    },
+
+    async findById(id) {
+      const doc = await loans.findOne({_id: new ObjectId(id) });
+      return doc ? toLoan(doc) : null;
     },
 
     async listByUser(userId) {

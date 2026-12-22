@@ -34,6 +34,14 @@ function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận re
 
       return loanRepo.create({ userId, itemId });
     },
+
+    async getLoanForUser(loanId, requesterId) {
+      const loan = await loanRepo.findById(loanId);
+      if (!loan || loan.userId !==requesterId) {
+        throw new NotFoundError("loan", loanId);
+      }
+      return loan;
+    }
   };
 }
 

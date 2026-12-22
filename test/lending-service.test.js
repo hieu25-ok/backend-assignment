@@ -52,3 +52,22 @@ describe("lendingService.createLoan", () => {
     expect(repos.loanRepo.create).not.toHaveBeenCalled();
   });
 });
+describe("lendingService.getLoanForUser", () => {
+  const alicesLoan = { id: "a".repeat(24), userId: 1, itemId: 2, createdAt: new Date() };
+
+  function serviceWith(loan) {                           // service chỉ cần loanRepo cho hàm này
+    return createLendingService({ loanRepo: { findById: jest.fn().mockResolvedValue(loan) } });
+  }
+
+  test("returns the loan to its owner", async () => {
+    await expect(serviceWith(alicesLoan).getLoanForUser(alicesLoan.id, 1)).resolves.toEqual(alicesLoan);
+  });
+
+  test("a foreign loan and a missing loan give the same 404", async () => {
+    const foreignErr = await serviceWith(alicesLoan).getLoanForUser(alicesLoan.id, 2).catch((e) => e);  // Bob xem loan của Alice
+    const missingErr = await serviceWith(null).getLoanForUser(alicesLoan.id, 2).catch((e) => e);        // loan không tồn tại
+    expect(foreignErr).toMatchObject({ status: 404, code: "loanNotFound" });
+    expect(foreignErr.code).toBe(missingErr.code);         // KHÔNG phân biệt được
+    expect(foreignErr.message).toBe(missingErr.message);
+  });
+});

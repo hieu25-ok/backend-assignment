@@ -1,6 +1,6 @@
 "use strict";
 const jwt = require("jsonwebtoken");
-const { createAuthenticate } = require("../src/http/auth-middleware");
+const { createAuthenticate, requireRole } = require("../src/http/auth-middleware");
 
 const SECRET = "test-secret-that-is-at-least-32-chars!!";
 const authenticate = createAuthenticate({ jwtSecret: SECRET });
@@ -37,6 +37,21 @@ describe("authenticate middleware", () => {
     const next = jest.fn();
     authenticate(req, {}, next);
     expect(req.user).toEqual({ id: 1, role: "editor" });   // sub "1" → số 1
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("requireRole middleware", () => {
+  test("rejects a viewer when editor is required (403)", () => {
+    const next = jest.fn();
+    expect(() => requireRole("editor")({ user: { id: 3, role: "viewer" } }, {}, next))
+      .toThrow(expect.objectContaining({ status: 403, code: "forbidden" }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test("lets an editor through", () => {
+    const next = jest.fn();
+    requireRole("editor")({ user: { id: 1, role: "editor" } }, {}, next);
     expect(next).toHaveBeenCalledTimes(1);
   });
 });
