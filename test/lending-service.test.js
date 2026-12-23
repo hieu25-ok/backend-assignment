@@ -78,3 +78,33 @@ describe("lendingService.listItemsWithAvailability", () => {
       .resolves.toEqual([{ id: 2, name: "Laptop", total: 3, available: 2 }]);
   });
 });
+
+describe("lendingService.returnLoan", () => {
+  const activeLoan = { id: "loan-1", userId: 1, itemId: 1, status: "active" };
+  const returnedLoan = { ...activeLoan, status: "returned" };
+
+  function createLoanRepo({ found = activeLoan, returned = returnedLoan } = {}) {
+    return {
+      findById: jest.fn().mockResolvedValue(found),
+      returnIfActive: jest.fn().mockResolvedValue(returned),
+    };
+  }
+
+  test("returns the owner's active loan", async () => {
+    const service = createLendingService({ loanRepo: createLoanRepo() });
+    await expect(service.returnLoan("loan-1", 1)).resolves.toEqual(returnedLoan);
+  });
+
+  test("rejects a second return with 409", async () => {
+    const service = createLendingService({ loanRepo: createLoanRepo({ returned: null }) });
+    await expect(service.returnLoan("loan-1", 1))
+      .rejects.toMatchObject({ status: 409, code: "loanAlreadyReturned" });
+  });
+
+  test("rejects a foreign loan with 404 and changes nothing", async () => {
+    const loanRepo = createLoanRepo();
+    const service = createLendingService({ loanRepo });
+    await expect(service.returnLoan("loan-1", 2)).rejects.toMatchObject({ status: 404, code: "loanNotFound" });
+    expect(loanRepo.returnIfActive).not.toHaveBeenCalled();
+  });
+});

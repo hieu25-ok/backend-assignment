@@ -1,4 +1,5 @@
 "use strict";
+const { withTransaction } = require("./transaction");
 
 function toLoan(row) {                    // tên cột trong DB → tên field của API
   return {
@@ -7,39 +8,47 @@ function toLoan(row) {                    // tên cột trong DB → tên field 
     itemId: row.item_id,
     status: row.status,
     createdAt: row.created_at,
+    returnedAt: row.returned_at,
   };
 }
 
 function createLoanRepository(pg) {
   return {
     async createIfAvailable({ userId, itemId }) {
-      const client = await pg.connect();  // giữ MỘT kết nối cho cả transaction
-      try {
-        await client.query("BEGIN");
-
+      return withTransaction(pg, async (client) => {
         const reserved = await client.query(
           `UPDATE trial_items
               SET active_loans = active_loans + 1
-            WHERE id = $1 AND active_loans < total`,   // kiểm tra + ghi trong 1 lệnh
+            WHERE id = $1 AND active_loans < total`,
           [itemId]
         );
-        if (reserved.rowCount === 0) {    // không dòng nào được sửa = hết hàng
-          await client.query("ROLLBACK");
-          return null;
-        }
+        if (reserved.rowCount === 0) return null;      // hết hàng
 
         const { rows } = await client.query(
           "INSERT INTO trial_loans (item_id, owner_id) VALUES ($1, $2) RETURNING *",
           [itemId, userId]
         );
-        await client.query("COMMIT");     // lưu CẢ HAI thay đổi
         return toLoan(rows[0]);
-      } catch (err) {
-        await client.query("ROLLBACK");   // lỗi giữa chừng → hủy cả hai
-        throw err;
-      } finally {
-        client.release();                 // luôn trả kết nối về pool
-      }
+      });
+    },
+
+    async returnIfActive(loanId) {
+      return withTransaction(pg, async (client) => {
+        const { rows } = await client.query(
+          `UPDATE trial_loans
+              SET status = 'returned', returned_at = now()
+            WHERE id = $1 AND status = 'active'
+        RETURNING *`,                                  // chỉ loan CÒN active mới khớp
+          [loanId]
+        );
+        if (rows.length === 0) return null;            // đã trả rồi → không trừ gì cả
+
+        await client.query(
+          "UPDATE trial_items SET active_loans = active_loans - 1 WHERE id = $1",
+          [rows[0].item_id]
+        );
+        return toLoan(rows[0]);
+      });
     },
 
     async findById(id) {

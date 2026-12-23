@@ -53,6 +53,12 @@ function createRoutes({ lendingService, authService, authenticate, userRepo }) {
     res.json(loan);
   })
 
+  router.post("/loans/:loanId/return", authenticate, requireRole("editor"), async (req, res) => {
+    const { loanId } = validate(loanIdParamsSchema, req.params);
+    const loan = await lendingService.returnLoan(loanId, req.user.id);
+    res.json(loan);
+  });
+
   return router;
 }
 

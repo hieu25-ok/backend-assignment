@@ -2,6 +2,13 @@
 const { NotFoundError, ConflictError } = require("../errors");
 
 function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận repository từ ngoài vào
+
+  async function findOwnLoan(loanId, requesterId) {
+    const loan = await loanRepo.findById(loanId);
+    if (!loan || loan.userId !== requesterId) throw new NotFoundError("loan", loanId);
+    return loan;
+  }
+
   return {
     async listItemsWithAvailability() {
       const items = await itemRepo.listAll();
@@ -34,12 +41,15 @@ function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận re
     },
 
     async getLoanForUser(loanId, requesterId) {
-      const loan = await loanRepo.findById(loanId);
-      if (!loan || loan.userId !==requesterId) {
-        throw new NotFoundError("loan", loanId);
-      }
+      return findOwnLoan(loanId, requesterId);
+    },
+
+    async returnLoan(loanId, requesterId) {
+      await findOwnLoan(loanId, requesterId);                 // không phải của mình → 404
+      const loan = await loanRepo.returnIfActive(loanId);
+      if (!loan) throw new ConflictError("loanAlreadyReturned", `Loan ${loanId} has already been returned`);
       return loan;
-    }
+    },
   };
 }
 

@@ -28,7 +28,8 @@ async function setupPostgres(pg) {
       item_id    integer NOT NULL REFERENCES trial_items(id),    -- giờ đã có FK thật
       owner_id   integer NOT NULL REFERENCES trial_users(id),
       status     text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'returned')),
-      created_at timestamptz NOT NULL DEFAULT now()
+      created_at timestamptz NOT NULL DEFAULT now(),
+      returned_at timestamptz                         
     )`);
   await pg.query("CREATE INDEX trial_loans_owner_idx ON trial_loans (owner_id, created_at DESC)");
 
