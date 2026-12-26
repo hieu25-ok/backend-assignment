@@ -53,7 +53,10 @@ async function setupPostgres(pg) {
 }
 
 async function setupMongo(mongo) {
-  await mongo.collection("trial_loans").drop();   // loans không còn nằm ở MongoDB
+  await mongo.collection("trial_loans").drop();   // collection cũ của trial
+  const events = mongo.collection("trial_audit_events");
+  await events.drop();
+  await events.createIndex({ loanId: 1, at: 1 }, { name: "trial_audit_loan_idx" });   // lọc theo loan + đã sắp xếp
 }
 
 async function main() {

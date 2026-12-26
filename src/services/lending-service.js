@@ -1,12 +1,20 @@
 "use strict";
 const { NotFoundError, ConflictError } = require("../errors");
 
-function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận repository từ ngoài vào
+function createLendingService({ itemRepo, loanRepo, userRepo, auditRepo }) {   // nhận repository từ ngoài vào
 
   async function findOwnLoan(loanId, requesterId) {
     const loan = await loanRepo.findById(loanId);
     if (!loan || loan.userId !== requesterId) throw new NotFoundError("loan", loanId);
     return loan;
+  }
+
+  async function recordAudit(event) {
+    try {
+      await auditRepo.record(event);
+    } catch (err) {                                    // loan ĐÃ commit → không báo lỗi cho client
+      console.error("Audit write failed:", event, err.message);
+    }
   }
 
   return {
@@ -37,6 +45,7 @@ function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận re
       if (!loan) {
         throw new ConflictError("itemUnavailable", `Item ${itemId} has no available units`);
       }
+      await recordAudit({ loanId: loan.id, actorId: userId, action: "loan.created" });
       return loan;
     },
 
@@ -48,8 +57,15 @@ function createLendingService({ itemRepo, loanRepo, userRepo }) {   // nhận re
       await findOwnLoan(loanId, requesterId);                 // không phải của mình → 404
       const loan = await loanRepo.returnIfActive(loanId);
       if (!loan) throw new ConflictError("loanAlreadyReturned", `Loan ${loanId} has already been returned`);
+      await recordAudit({ loanId, actorId: requesterId, action: "loan.returned" });
       return loan;
     },
+
+    async listLoanAudit(loanId, requesterId) {
+      await findOwnLoan(loanId, requesterId);          // loan người khác → 404, như cũ
+      return auditRepo.listByLoan(loanId);
+    },
+
   };
 }
 

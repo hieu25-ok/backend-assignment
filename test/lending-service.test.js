@@ -14,6 +14,7 @@ function createFakeRepos({
     userRepo: { findById: jest.fn().mockResolvedValue(user) },   // jest.fn() = hàm giả, GHI LẠI mọi lần bị gọi
     itemRepo: { findById: jest.fn().mockResolvedValue(item) },   // mockResolvedValue = trả về Promise chứa giá trị này
     loanRepo: { createIfAvailable: jest.fn().mockResolvedValue(loan) },
+    auditRepo: { record: jest.fn().mockResolvedValue() },
   };
 }
 
@@ -91,7 +92,7 @@ describe("lendingService.returnLoan", () => {
   }
 
   test("returns the owner's active loan", async () => {
-    const service = createLendingService({ loanRepo: createLoanRepo() });
+    const service = createLendingService({ loanRepo: createLoanRepo(), auditRepo: { record: jest.fn() } });
     await expect(service.returnLoan("loan-1", 1)).resolves.toEqual(returnedLoan);
   });
 
@@ -106,5 +107,37 @@ describe("lendingService.returnLoan", () => {
     const service = createLendingService({ loanRepo });
     await expect(service.returnLoan("loan-1", 2)).rejects.toMatchObject({ status: 404, code: "loanNotFound" });
     expect(loanRepo.returnIfActive).not.toHaveBeenCalled();
+  });
+});
+
+describe("audit events", () => {
+  test("records who created which loan", async () => {
+    const repos = createFakeRepos();
+    await createLendingService(repos).createLoan({ userId: 1, itemId: 1 });
+    expect(repos.auditRepo.record).toHaveBeenCalledWith({ loanId: "loan-1", actorId: 1, action: "loan.created" });
+  });
+
+  test("records nothing when no loan was created", async () => {
+    const repos = createFakeRepos({ loan: null });
+    await createLendingService(repos).createLoan({ userId: 1, itemId: 1 }).catch(() => {});
+    expect(repos.auditRepo.record).not.toHaveBeenCalled();
+  });
+
+  test("still returns the loan when the audit write fails", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});   // chặn log cho gọn màn hình
+    const repos = createFakeRepos();
+    repos.auditRepo.record.mockRejectedValue(new Error("MongoDB is down"));
+
+    await expect(createLendingService(repos).createLoan({ userId: 1, itemId: 1 })).resolves.toEqual(newLoan);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  test("hides the audit of a foreign loan behind the same 404", async () => {
+    const auditRepo = { listByLoan: jest.fn() };
+    const loanRepo = { findById: jest.fn().mockResolvedValue(newLoan) };
+    const service = createLendingService({ loanRepo, auditRepo });
+    await expect(service.listLoanAudit("loan-1", 2)).rejects.toMatchObject({ status: 404, code: "loanNotFound" });
+    expect(auditRepo.listByLoan).not.toHaveBeenCalled();
   });
 });

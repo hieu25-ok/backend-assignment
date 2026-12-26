@@ -59,6 +59,12 @@ function createRoutes({ lendingService, authService, authenticate, userRepo }) {
     res.json(loan);
   });
 
+  router.get("/loans/:loanId/audit", authenticate, async (req, res) => {
+    const { loanId } = validate(loanIdParamsSchema, req.params);
+    const events = await lendingService.listLoanAudit(loanId, req.user.id);
+    res.json({ events });
+  });
+
   return router;
 }
 
