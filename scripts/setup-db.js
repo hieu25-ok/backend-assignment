@@ -18,7 +18,7 @@ async function setupPostgres(pg) {
     CREATE TABLE trial_items (
       id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       name         text    NOT NULL CHECK (char_length(name) BETWEEN 1 AND 120 AND name ~ '\\S'),
-      total        integer NOT NULL CHECK (total > 0),
+      total        integer NOT NULL CHECK (total BETWEEN 1 AND 100),
       active_loans integer NOT NULL DEFAULT 0,
       CHECK (active_loans BETWEEN 0 AND total)         -- lưới an toàn cuối cùng
     )`);

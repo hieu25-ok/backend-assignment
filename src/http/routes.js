@@ -1,6 +1,9 @@
 "use strict";
 const express = require("express");
-const { createLoanSchema, loanIdParamsSchema, loginSchema } = require("./schemas");
+const {
+  createLoanSchema, loanIdParamsSchema, loginSchema,
+  createItemSchema, updateItemSchema, itemIdParamsSchema,
+} = require("./schemas");
 const { ValidationError, NotFoundError } = require("../errors");
 const { requireRole } = require("./auth-middleware");
 
@@ -34,6 +37,17 @@ function createRoutes({ lendingService, authService, authenticate, userRepo }) {
   router.get("/items", async (req, res) => {
     const items = await lendingService.listItemsWithAvailability();
     res.json({ items });
+  });
+
+  router.post("/items", authenticate, requireRole("admin"), async (req, res) => {
+    const item = await lendingService.createItem(validate(createItemSchema, req.body));
+    res.status(201).json(item);
+  });
+
+  router.patch("/items/:itemId", authenticate, requireRole("admin"), async (req, res) => {   // PATCH = sửa một phần
+    const { itemId } = validate(itemIdParamsSchema, req.params);
+    const changes = validate(updateItemSchema, req.body);
+    res.json(await lendingService.updateItem(itemId, changes));
   });
 
   router.post("/loans", authenticate, requireRole("editor"), async (req, res) => {

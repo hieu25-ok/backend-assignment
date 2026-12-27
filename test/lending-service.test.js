@@ -119,12 +119,12 @@ describe("audit events", () => {
 
   test("records nothing when no loan was created", async () => {
     const repos = createFakeRepos({ loan: null });
-    await createLendingService(repos).createLoan({ userId: 1, itemId: 1 }).catch(() => {});
+    await createLendingService(repos).createLoan({ userId: 1, itemId: 1 }).catch(() => { });
     expect(repos.auditRepo.record).not.toHaveBeenCalled();
   });
 
   test("still returns the loan when the audit write fails", async () => {
-    const log = jest.spyOn(console, "error").mockImplementation(() => {});   // chặn log cho gọn màn hình
+    const log = jest.spyOn(console, "error").mockImplementation(() => { });   // chặn log cho gọn màn hình
     const repos = createFakeRepos();
     repos.auditRepo.record.mockRejectedValue(new Error("MongoDB is down"));
 
@@ -139,5 +139,35 @@ describe("audit events", () => {
     const service = createLendingService({ loanRepo, auditRepo });
     await expect(service.listLoanAudit("loan-1", 2)).rejects.toMatchObject({ status: 404, code: "loanNotFound" });
     expect(auditRepo.listByLoan).not.toHaveBeenCalled();
+  });
+});
+
+describe("lendingService.updateItem", () => {
+  const laptop = { id: 2, name: "Laptop", total: 3, active_loans: 2 };
+
+  function createItemRepo({ found = laptop, updated } = {}) {
+    return {
+      findById: jest.fn().mockResolvedValue(found),
+      updateIfAllowed: jest.fn().mockResolvedValue(updated),
+    };
+  }
+
+  test("returns the updated item with its availability", async () => {
+    const itemRepo = createItemRepo({ updated: { ...laptop, total: 5 } });
+    await expect(createLendingService({ itemRepo }).updateItem(2, { total: 5 }))
+      .resolves.toEqual({ id: 2, name: "Laptop", total: 5, available: 3 });
+  });
+
+  test("rejects a total below the active loans with 409", async () => {
+    const itemRepo = createItemRepo({ updated: null });
+    await expect(createLendingService({ itemRepo }).updateItem(2, { total: 1 }))
+      .rejects.toMatchObject({ status: 409, code: "totalBelowActiveLoans" });
+  });
+
+  test("rejects an unknown item with 404 and updates nothing", async () => {
+    const itemRepo = createItemRepo({ found: null });
+    await expect(createLendingService({ itemRepo }).updateItem(99, { total: 1 }))
+      .rejects.toMatchObject({ status: 404, code: "itemNotFound" });
+    expect(itemRepo.updateIfAllowed).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,15 @@
 "use strict";
 const { NotFoundError, ConflictError } = require("../errors");
 
+function toItemView(item) {                       // dùng chung cho list, create, update
+  return {
+    id: item.id,
+    name: item.name,
+    total: item.total,
+    available: item.total - item.active_loans,
+  };
+}
+
 function createLendingService({ itemRepo, loanRepo, userRepo, auditRepo }) {   // nhận repository từ ngoài vào
 
   async function findOwnLoan(loanId, requesterId) {
@@ -20,12 +29,22 @@ function createLendingService({ itemRepo, loanRepo, userRepo, auditRepo }) {   /
   return {
     async listItemsWithAvailability() {
       const items = await itemRepo.listAll();
-      return items.map((item) => ({
-        id: item.id,
-        name: item.name,
-        total: item.total,
-        available: item.total - item.active_loans,  // item chưa có loan → 0
-      }));
+      return items.map(toItemView);
+    },
+
+    async createItem({ name, total }) {
+      return toItemView(await itemRepo.create({ name, total }));
+    },
+
+    async updateItem(itemId, changes) {
+      const item = await itemRepo.findById(itemId);
+      if (!item) throw new NotFoundError("item", itemId);          // chỉ để phân biệt 404 với 409
+
+      const updated = await itemRepo.updateIfAllowed(itemId, changes);   // luật thật nằm ở đây
+      if (!updated) {
+        throw new ConflictError("totalBelowActiveLoans", `Item ${itemId} has more active loans than the new total`);
+      }
+      return toItemView(updated);
     },
 
     async listUserLoans(userId) {
