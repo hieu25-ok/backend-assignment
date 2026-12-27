@@ -1,30 +1,32 @@
 # Equipment Lending – Hackathon Trial
 
-A small local backend for lending equipment. A user browses the catalog, borrows one available unit of an item and lists their own loans. If no unit is available, the loan is rejected.
+A small local backend for lending equipment. Users log in, browse the catalog, borrow one unit of an item and return it. Admins manage the items. An item can never have more active loans than its total, even when requests arrive at the same time.
 
-- **PostgreSQL** stores users and items (`trial_users`, `trial_items`).
-- **MongoDB** stores loans (`trial_loans`).
+- **PostgreSQL** stores users, items and loans.
+- **MongoDB** stores the audit events of loans.
+
+More documentation: [API (OpenAPI)](openapi.yaml) · [Architecture](architecture.md) · [Unit test scenarios](unit-test-scenarios.md)
 
 ## Requirements
 
 - Node.js 24 and npm
 - Docker Desktop with the course `compose.yaml` (PostgreSQL 17 on port 55432, MongoDB 8.0 on port 27028)
 
-## Setup from a clean checkout
+## Run from a clean checkout
 
 1. Start the databases in the folder that contains the course `compose.yaml`:
    ```
    docker compose up -d --wait
    ```
-2. Install dependencies:
+2. In this project, install the dependencies:
    ```
    npm install
    ```
-3. Create the configuration file (the example values match the course Compose file):
+3. Create the configuration file (PowerShell: `Copy-Item .env.example .env`):
    ```
-   cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
+   cp .env.example .env
    ```
-4. Create the tables, collection, index and test data. The script is repeatable: every run resets the data to the same state.
+4. Create the tables, indexes and test data. **Every run deletes the old data** and restores the same starting state:
    ```
    npm run setup-db
    ```
@@ -39,140 +41,96 @@ A small local backend for lending equipment. A user browses the catalog, borrows
 
 ## Configuration
 
-| Variable | Example | Meaning |
-|---|---|---|
-| `PORT` | `3000` | HTTP port |
-| `DATABASE_URL` | `postgresql://student:workshop-only@127.0.0.1:55432/workshop` | PostgreSQL connection |
-| `MONGODB_URI` | `mongodb://student:workshop-only@127.0.0.1:27028/workshop?authSource=admin` | MongoDB connection |
-| `MONGODB_DB` | `workshop` | MongoDB database name |
-
-`.env` is ignored by Git. The passwords above are the public local workshop passwords only.
-
-## Test data (after `npm run setup-db`)
-
-| Users | Items |
+| Variable | Meaning |
 |---|---|
-| 1 Alice | 1 Projector (total 1) |
-| 2 Bob | 2 Laptop (total 3) |
-| | 3 Camera (total 2) |
+| `PORT` | HTTP port, default `3000` |
+| `DATABASE_URL` | PostgreSQL connection |
+| `MONGODB_URI` | MongoDB connection |
+| `MONGODB_DB` | MongoDB database name, default `workshop` |
+| `JWT_SECRET` | Key that signs the access tokens, at least 32 characters |
 
-There are no loans after setup.
+The values in `.env.example` match the course Compose file and are only for local use. `.env` is ignored by Git.
 
-## API
+## Test data
 
-| Method | Path | Description | Success | Errors |
+All users have the password `demo-pass` (stored as a bcrypt hash).
+
+| User | Role | Can do |
+|---|---|---|
+| `alice`, `bob` | editor | browse items; borrow, see and return their own loans |
+| `viewer` | viewer | browse items; see their own loans |
+| `admin` | admin | browse items; create and change items; see their own loans |
+
+Items: 1 Projector (total 1), 2 Laptop (total 3), 3 Camera (total 2). There are no loans after setup.
+
+## API overview
+
+Send the token from `POST /auth/login` in the header `Authorization: Bearer <token>`. It is valid for 15 minutes.
+
+| Method | Path | Access | Success | Errors |
 |---|---|---|---|---|
-| GET | `/health` | Service and database health | 200 | 503 |
-| GET | `/items` | Items with available quantity | 200 | 500 |
-| POST | `/loans` | Borrow one unit: body `{ "userId": 1, "itemId": 1 }` | 201 | 400, 404, 409 |
-| GET | `/users/:userId/loans` | Loans of one user, newest first | 200 | 400, 404 |
+| GET | `/health` | public | 200 | 503 |
+| POST | `/auth/login` | public | 200 | 400, 401 |
+| GET | `/auth/me` | logged in | 200 | 401, 404 |
+| GET | `/items` | public | 200 | |
+| POST | `/items` | admin | 201 | 400, 401, 403 |
+| PATCH | `/items/:itemId` | admin | 200 | 400, 401, 403, 404, 409 |
+| POST | `/loans` | editor | 201 | 400, 401, 403, 404, 409 |
+| GET | `/me/loans` | logged in | 200 | 401, 404 |
+| GET | `/loans/:loanId` | owner | 200 | 400, 401, 404 |
+| POST | `/loans/:loanId/return` | owner with role editor | 200 | 400, 401, 403, 404, 409 |
+| GET | `/loans/:loanId/audit` | owner | 200 | 400, 401, 404 |
 
-The server sets the loan `id` and `createdAt`; the client cannot send them (unknown fields are rejected).
-
-### Error format
+All errors except `/health` use one format:
 
 ```json
-{
-  "error": {
-    "code": "invalidInput",
-    "message": "Request data is invalid",
-    "details": [{ "field": "userId", "message": "Invalid input: expected number, received string" }]
-  }
-}
+{ "error": { "code": "itemUnavailable", "message": "Item 1 has no available units" } }
 ```
 
-| Status | `code` | When |
-|---|---|---|
-| 400 | `invalidInput` | Wrong type, missing field, unknown field, invalid path parameter |
-| 400 | `invalidJson` | Body is not valid JSON |
-| 404 | `userNotFound`, `itemNotFound` | Referenced user or item does not exist |
-| 404 | `notFound` | Unknown route |
-| 409 | `itemUnavailable` | No unit of the item is available |
-| 500 | `internalError` | Unexpected error (details are logged on the server only) |
-| 503 | – | `/health` when a database is unreachable |
+Validation errors also contain `details` with the wrong fields. A loan of another user returns the same `404 loanNotFound` as a loan that does not exist.
 
-### Examples (demo scenario, run after `npm run setup-db`)
+## Demo
 
-```
-curl http://localhost:3000/items
-curl -X POST http://localhost:3000/loans -H "Content-Type: application/json" -d '{"userId":1,"itemId":1}'   # 201: last Projector unit
-curl -X POST http://localhost:3000/loans -H "Content-Type: application/json" -d '{"userId":2,"itemId":1}'   # 409: no unit left
-curl -X POST http://localhost:3000/loans -H "Content-Type: application/json" -d '{"userId":"1","itemId":1}' # 400: wrong type
-curl http://localhost:3000/users/1/loans                                                                   # 200: one loan
-curl http://localhost:3000/users/999/loans                                                                 # 404: unknown user
-```
+Run `npm run setup-db` first.
 
-## Architecture and data flow
+| # | Who | Request | Body | Expected |
+|---|---|---|---|---|
+| 1 | – | `POST /auth/login` | `{"username":"alice","password":"demo-pass"}` | 200 and a token (repeat for `bob` and `admin`) |
+| 2 | alice | `POST /loans` | `{"itemId":1}` | 201, last Projector (PostgreSQL) |
+| 3 | bob | `POST /loans` | `{"itemId":1}` | 409 `itemUnavailable` |
+| 4 | bob | `GET /loans/<id of alice's loan>` | | 404 `loanNotFound` |
+| 5 | alice | `POST /loans/<id>/return` | | 200, status `returned` |
+| 6 | alice | `GET /loans/<id>/audit` | | 200, `loan.created` then `loan.returned` (MongoDB) |
+| 7 | admin | `POST /items` | `{"name":"Tripod","total":2}` | 201 |
+
+**Concurrency:** with the server running and the Projector available, run this in a second terminal:
 
 ```
-HTTP request
-  → src/http/routes.js          HTTP layer: validates input with zod schemas, returns status codes
-  → src/services/lending-service.js   application rules: user exists, item exists, unit available
-  → src/repositories/*.js       data access: SQL (pg) and MongoDB queries
-  → PostgreSQL (users, items) / MongoDB (loans)
+npm run race-demo
 ```
 
-- Repositories are passed into the service (dependency injection), so the service can be unit-tested with fake repositories.
-- Errors thrown by the service (`NotFoundError`, `ConflictError`) are turned into HTTP responses by one error handler in `src/app.js`.
-- SQL statements are parameterized (`$1`, `$2`).
+Alice and Bob request the last Projector at the same time: exactly one gets 201 and the other 409. Then the winner returns the loan twice at the same time: exactly one request gets 200 and the other 409.
 
-### Where validation happens
+## Index measurement
 
-1. **HTTP layer (zod):** types, required fields, positive integers, unknown fields → 400.
-2. **Service layer:** business rules – user and item exist (cross-database references are checked here because there is no foreign key between PostgreSQL and MongoDB) → 404; a unit is available → 409.
-3. **Database:** `CHECK` constraints in PostgreSQL (`name` 1–120 characters and not only whitespace, `total > 0`) as the last safety net.
-
-## Execution plan (MongoDB)
-
-Query used by `GET /users/:userId/loans`:
-
-```js
-db.trial_loans.find({ userId: 1 }).sort({ createdAt: -1 })
-```
-
-Index: `{ userId: 1, createdAt: -1 }` named `trial_loans_user_idx` (created by `npm run setup-db`).
-
-Measured with 10,000 loans (1,000 users × 10 loans) and Alice (`userId: 1`):
+`npm run seed-plan` adds 10,000 loans of 1,000 users and prints the plan of the query behind `GET /me/loans` without and with the index `trial_loans_owner_idx (owner_id, created_at DESC)`. Run `npm run setup-db` before and after it.
 
 | | Without index | With index |
 |---|---|---|
-| Winning plan | `SORT` → `COLLSCAN` | `FETCH` → `IXSCAN` (`trial_loans_user_idx`) |
-| `nReturned` | 10 | 10 |
-| `totalKeysExamined` | 0 | 10 |
-| `totalDocsExamined` | 10,000 | 10 |
+| Access | `Seq Scan` | `Bitmap Index Scan` |
+| Rows read and thrown away | 9,990 | 0 |
+| Pages read (`Buffers`) | 104 | 12 |
 
-- Without the index MongoDB had to read every document in the collection and then sort the matches in memory.
-- With the compound index it read only the 10 matching index keys and fetched 10 documents. The keys are already ordered by `createdAt`, so the plan has no `SORT` stage.
-- Impact on writes: every loan insert must also update this index, which costs a little extra time and storage. Loans are read per user more often than they are written, so the trade-off is acceptable.
-
-To reproduce:
-
-```
-npm run setup-db
-npm run seed-plan      # adds 998 users, a bulk item and 10,000 loans, and drops the index
-```
-
-Then in `mongosh` (database `workshop`) run the query above with `.explain("executionStats")`, create the index with
-`db.trial_loans.createIndex({ userId: 1, createdAt: -1 }, { name: "trial_loans_user_idx" })` and run it again.
-Run `npm run setup-db` afterwards to restore the demo data.
-
-## Tests
-
-`npm test` runs unit tests for the lending service with fake repositories (no network, no databases):
-
-| Scenario | Expected |
-|---|---|
-| No unit available | `409 itemUnavailable` and no loan is created |
-| Unit available | Loan is created with the given user and item |
-| Unknown user | `NotFoundError` and no loan is created |
+The price is that every new loan must also be written to the index.
 
 ## Limitations
 
-- **Concurrency:** availability is checked (`countDocuments` in MongoDB) and the loan is inserted in two separate steps, and the item total lives in another database. Two concurrent requests for the last unit could both succeed (race condition). A fix would keep loans or an active-loan counter in PostgreSQL and use one conditional `UPDATE ... WHERE active_loans < total`, which the database executes atomically.
-- **No authentication:** the client sends `userId` in the request (trial shortcut).
-- **Cross-database references** are checked by the application only; deleting a user or item in PostgreSQL would leave orphan loans in MongoDB.
-- Loans cannot be returned.
+- An audit event is written after the loan is committed. If MongoDB is down, the loan succeeds, the error is logged and the event is lost. A transactional outbox in PostgreSQL would fix this.
+- The role is read from the token, so a changed role takes effect only after the old token expires (at most 15 minutes). There is no logout.
+- Login attempts are not rate limited.
+- Lists are not paginated.
+- Unit tests use fake repositories. The SQL that prevents over-lending is checked by `race-demo`, not by `npm test`.
 
 ## AI use
 
-<!-- Describe honestly which parts were written or explained with AI help and how you verified them. -->
+I use AI to teach me solve the exam and understand it, AI write most of the code.

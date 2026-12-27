@@ -1,0 +1,394 @@
+openapi: 3.0.3
+info:
+  title: Equipment Lending API
+  version: 1.0.0
+  description: >
+    Users borrow and return equipment. Send the token from `POST /auth/login`
+    in the header `Authorization: Bearer <token>`.
+    Every endpoint can also return 500 `internalError` in the common error format.
+servers:
+  - url: http://localhost:3000
+
+security:
+  - bearerAuth: []          # default: a token is required; public endpoints override this with []
+
+paths:
+  /health:
+    get:
+      summary: Check the service and both databases
+      operationId: getHealth
+      tags: [System]
+      security: []
+      responses:
+        "200":
+          description: Both databases respond
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, postgres, mongodb]
+                properties:
+                  status: { type: string, example: ok }
+                  postgres: { type: string, example: up }
+                  mongodb: { type: string, example: up }
+        "503":
+          description: A database is unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, message]
+                properties:
+                  status: { type: string, example: error }
+                  message: { type: string, example: Database unavailable }
+
+  /auth/login:
+    post:
+      summary: Log in and receive an access token valid for 15 minutes
+      operationId: login
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 30, example: alice }
+                password: { type: string, minLength: 1, maxLength: 200, example: demo-pass }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accessToken, tokenType, expiresIn, user]
+                properties:
+                  accessToken: { type: string, description: JWT signed with HS256 }
+                  tokenType: { type: string, enum: [Bearer] }
+                  expiresIn: { type: integer, description: Lifetime in seconds, example: 900 }
+                  user: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/me:
+    get:
+      summary: Get the logged-in user
+      operationId: getCurrentUser
+      tags: [Auth]
+      responses:
+        "200":
+          description: The current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /items:
+    get:
+      summary: List all items with their available quantity
+      operationId: listItems
+      tags: [Items]
+      security: []
+      responses:
+        "200":
+          description: Item catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+    post:
+      summary: Create an item (role admin)
+      operationId: createItem
+      tags: [Items]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, total]
+              properties:
+                name: { $ref: "#/components/schemas/ItemName" }
+                total: { $ref: "#/components/schemas/ItemTotal" }
+      responses:
+        "201":
+          description: Item created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /items/{itemId}:
+    patch:
+      summary: Change the name or total of an item (role admin)
+      description: The total can never be lower than the number of active loans.
+      operationId: updateItem
+      tags: [Items]
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/IntegerId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { $ref: "#/components/schemas/ItemName" }
+                total: { $ref: "#/components/schemas/ItemTotal" }
+      responses:
+        "200":
+          description: Item updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`totalBelowActiveLoans`: more units are borrowed than the new total"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /loans:
+    post:
+      summary: Borrow one unit of an item (role editor)
+      description: The owner is always the logged-in user. The server sets id, status and createdAt.
+      operationId: createLoan
+      tags: [Loans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [itemId]
+              properties:
+                itemId: { $ref: "#/components/schemas/IntegerId" }
+      responses:
+        "201":
+          description: Loan created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loan" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`itemUnavailable`: no unit is available"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /me/loans:
+    get:
+      summary: List my loans, newest first
+      operationId: listMyLoans
+      tags: [Loans]
+      responses:
+        "200":
+          description: Loans of the logged-in user
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [loans]
+                properties:
+                  loans:
+                    type: array
+                    items: { $ref: "#/components/schemas/Loan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /loans/{loanId}:
+    get:
+      summary: Get one of my loans
+      operationId: getLoan
+      tags: [Loans]
+      parameters:
+        - $ref: "#/components/parameters/LoanId"
+      responses:
+        "200":
+          description: The loan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loan" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /loans/{loanId}/return:
+    post:
+      summary: Return one of my loans (role editor, only once)
+      operationId: returnLoan
+      tags: [Loans]
+      parameters:
+        - $ref: "#/components/parameters/LoanId"
+      responses:
+        "200":
+          description: Loan returned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Loan" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`loanAlreadyReturned`: the loan was returned before"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /loans/{loanId}/audit:
+    get:
+      summary: List the audit events of one of my loans, oldest first
+      operationId: listLoanAudit
+      tags: [Loans]
+      parameters:
+        - $ref: "#/components/parameters/LoanId"
+      responses:
+        "200":
+          description: Audit events (read-only)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEvent" }
+        "400": { $ref: "#/components/responses/InvalidInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    LoanId:
+      name: loanId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    IntegerId: { type: integer, minimum: 1, maximum: 2147483647, example: 2 }
+    ItemName: { type: string, minLength: 1, maxLength: 120, description: Trimmed; must not be blank, example: Tripod }
+    ItemTotal: { type: integer, minimum: 1, maximum: 100, example: 2 }
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, role]
+      properties:
+        id: { $ref: "#/components/schemas/IntegerId" }
+        username: { type: string, example: alice }
+        displayName: { type: string, example: Alice }
+        role: { type: string, enum: [admin, editor, viewer] }
+    Item:
+      type: object
+      additionalProperties: false
+      required: [id, name, total, available]
+      properties:
+        id: { $ref: "#/components/schemas/IntegerId" }
+        name: { $ref: "#/components/schemas/ItemName" }
+        total: { $ref: "#/components/schemas/ItemTotal" }
+        available: { type: integer, minimum: 0, description: total minus active loans, example: 1 }
+    Loan:
+      type: object
+      additionalProperties: false
+      required: [id, userId, itemId, status, createdAt, returnedAt]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { $ref: "#/components/schemas/IntegerId" }
+        itemId: { $ref: "#/components/schemas/IntegerId" }
+        status: { type: string, enum: [active, returned] }
+        createdAt: { type: string, format: date-time }
+        returnedAt: { type: string, format: date-time, nullable: true }
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [id, loanId, actorId, action, at]
+      properties:
+        id: { type: string, example: 6b30263b81528feecf89940c }
+        loanId: { type: string, format: uuid }
+        actorId: { $ref: "#/components/schemas/IntegerId" }
+        action: { type: string, enum: [loan.created, loan.returned] }
+        at: { type: string, format: date-time }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string, example: invalidInput }
+            message: { type: string, example: Request data is invalid }
+            details:
+              type: array
+              description: Only present for `invalidInput`
+              items:
+                type: object
+                additionalProperties: false
+                required: [field, message]
+                properties:
+                  field: { type: string, example: itemId }
+                  message: { type: string }
+
+  responses:
+    InvalidInput:
+      description: "`invalidInput` (wrong type, missing or unknown field, invalid id) or `invalidJson`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: "`unauthenticated`, `invalidToken`, `tokenExpired`, or `invalidCredentials` at login"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "`forbidden`: the role of the user is not allowed to do this"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: "`loanNotFound`, `itemNotFound` or `userNotFound`. A loan of another user gives the same error as a missing loan."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
