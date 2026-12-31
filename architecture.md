@@ -22,7 +22,7 @@ The service receives its repositories as parameters, so unit tests can use fakes
 ## Consistency rules
 
 1. **Active loans never exceed the total** In createIfAvailable :`UPDATE... SET active_loans = active_loans + 1 WHERE id = $1 AND active_loans < total`. 
-2. **A loan returned only once** Return only loan is active, UPDATE statement has condition: `status:'ative'`, so the second return changes no row, the counter does not decrease again and the API returns 409.
+2. **A loan returned only once** Return only loan is active, UPDATE statement has condition: `status='ative'`, so the second return changes no row, the counter does not decrease again and the API returns 409.
 3. **creating a loan needs a transaction** It increase the counter and insert the loan. If insert fails the counter will rollback.
 4. **CHECK(the last safety net)** Even if the app has a bug, PostgreSQL rejects an invalid counter.
 

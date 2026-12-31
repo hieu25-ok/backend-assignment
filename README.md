@@ -133,4 +133,4 @@ The price is that every new loan must also be written to the index.
 
 ## AI use
 
-I used AI to learn the topic, and AI wrote most of the code. I run unit test, break the code to make sure the test is work, test by Insomnia, run race-demo.
+I used AI to learn the topic, and AI wrote most of the code. I ran the unit tests, broke the code on purpose to check that the tests fail, tested the API with Insomnia and ran race-demo
