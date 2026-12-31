@@ -133,4 +133,4 @@ The price is that every new loan must also be written to the index.
 
 ## AI use
 
-I use AI to teach me solve the exam and understand it, AI write most of the code.
+I used AI to learn the topic, and AI wrote most of the code. I run unit test, break the code to make sure the test is work, test by Insomnia, run race-demo.
